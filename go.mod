@@ -1,4 +1,4 @@
-module multistop
+module github.com/daniel-dalegowski/multistop
 
 go 1.24.2
 

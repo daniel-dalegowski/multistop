@@ -18,6 +18,6 @@ buildGoModule {
   meta = {
     description = "Simple multi-stopwatch TUI: named timers, start/pause/reset";
     mainProgram = "multistop";
-    platforms = lib.platforms.linux;
+    platforms = lib.platforms.unix;
   };
 }

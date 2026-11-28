@@ -34,17 +34,17 @@ I install this in home manager, for which `nix/module.nix` provides a module:
 
 ### With Go
 
-Requires Go 1.24 or newer.
+Requires Go 1.24 or newer. To install it to `$GOBIN` (by default `~/go/bin`):
+
+```sh
+go install github.com/daniel-dalegowski/multistop@latest
+```
+
+Or, from a clone of this repository:
 
 ```sh
 go build
 ./multistop
-```
-
-Or install it to `$GOBIN` (by default `~/go/bin`):
-
-```sh
-go install .
 ```
 
 ## Special Thanks to the Following Libraries
