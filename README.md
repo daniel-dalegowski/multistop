@@ -9,7 +9,15 @@ one is running.
 ![multistop running three named stopwatches](docs/demo.gif)
 
 
-Stopwatches are not saved: everything is lost when you quit.
+Stopwatches are saved after every change to
+`$XDG_STATE_HOME/multistop/state.json` (by default
+`~/.local/state/multistop/state.json`) and restored when you start the app again.
+Stopwatches don't count while the app is closed: any that were running come
+back paused at the time they had reached when you quit. (If the app is killed
+without warning, such as by closing its terminal, they stop within a second
+of that.)
+
+Use `multistop -state <file>` to keep a separate set of stopwatches in another file.
 
 ## Building
 

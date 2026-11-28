@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"time"
@@ -53,6 +54,10 @@ type model struct {
 	mode     mode
 	input    textinput.Model
 	quitting bool
+
+	statePath string
+	saveErr   error
+	lastSave  time.Time
 }
 
 type tickMsg time.Time
@@ -63,26 +68,65 @@ func tickCmd() tea.Cmd {
 	})
 }
 
-func initialModel() model {
+func initialModel(statePath string) (model, error) {
 	ti := textinput.New()
 	ti.CharLimit = 40
-	ti.Width = 40
+
+	watches, cursor, ok, err := loadState(statePath)
+	if err != nil {
+		return model{}, err
+	}
+	if !ok {
+		watches = []*stopwatch{{name: "Stopwatch 1"}}
+	}
 
 	return model{
-		watches: []*stopwatch{
-			{name: "Stopwatch 1"},
-		},
-		cursor: 0,
-		mode:   modeNormal,
-		input:  ti,
-	}
+		watches:   watches,
+		cursor:    cursor,
+		mode:      modeNormal,
+		input:     ti,
+		statePath: statePath,
+	}, nil
 }
 
 func (m model) Init() tea.Cmd {
 	return tickCmd()
 }
 
+// Update saves after every key handled in normal mode, which covers every
+// change to the stopwatches (and the cursor) but not typing in the text input.
+// While any watch is running it also saves once a second, so if the app is
+// killed (e.g. its terminal is closed) the watches stop near when that happened.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m, cmd := m.update(msg)
+	switch msg.(type) {
+	case tea.KeyMsg:
+		if m.mode == modeNormal {
+			m.save()
+		}
+	case tickMsg:
+		if m.anyRunning() && time.Since(m.lastSave) >= time.Second {
+			m.save()
+		}
+	}
+	return m, cmd
+}
+
+func (m *model) save() {
+	m.saveErr = saveState(m.statePath, m.watches, m.cursor)
+	m.lastSave = time.Now()
+}
+
+func (m model) anyRunning() bool {
+	for _, w := range m.watches {
+		if w.running {
+			return true
+		}
+	}
+	return false
+}
+
+func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tickMsg:
 		return m, tickCmd()
@@ -136,7 +180,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.watches[m.cursor].toggle()
 			}
 
-		case "r":
+		case "R":
 			if len(m.watches) > 0 {
 				m.watches[m.cursor].reset()
 			}
@@ -145,12 +189,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mode = modeAdding
 			m.input.SetValue("")
 			m.input.Placeholder = fmt.Sprintf("Stopwatch %d", len(m.watches)+1)
+			m.input.Width = 40
 			m.input.Focus()
 			return m, textinput.Blink
 
 		case "e":
 			if len(m.watches) > 0 {
 				m.mode = modeRenaming
+				// Fit the input (prompt, text and cursor) to the name column;
+				// it scrolls horizontally rather than wrapping.
+				m.input.Width = maxNameWidth - lipgloss.Width(m.input.Prompt) - 1
 				m.input.SetValue(m.watches[m.cursor].name)
 				m.input.Focus()
 				return m, textinput.Blink
@@ -172,12 +220,29 @@ var (
 	greenDot   = lipgloss.NewStyle().Foreground(lipgloss.Color("10")).Render("●")
 	redDot     = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Render("●")
 	cursorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("14")).Bold(true)
-	nameStyle   = lipgloss.NewStyle().Bold(true).Width(40)
+	nameStyle   = lipgloss.NewStyle().Bold(true)
 	timeStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("15"))
 	dimStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	errStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
 	helpStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("8")).MarginTop(1)
 	titleStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("13")).MarginBottom(1)
 )
+
+// maxNameWidth is the widest the name column grows before names word-wrap.
+const maxNameWidth = 30
+
+// nameWidth sizes the name column to fit the longest name, up to maxNameWidth.
+// While renaming it is always maxNameWidth, to give the input room.
+func (m model) nameWidth() int {
+	if m.mode == modeRenaming {
+		return maxNameWidth
+	}
+	w := 1
+	for _, sw := range m.watches {
+		w = max(w, lipgloss.Width(sw.name))
+	}
+	return min(w, maxNameWidth)
+}
 
 func formatDuration(d time.Duration) string {
 	h := int(d / time.Hour)
@@ -194,6 +259,7 @@ func (m model) View() string {
 
 	s := titleStyle.Render("Multi-Stopwatch") + "\n"
 
+	nameW := m.nameWidth()
 	for i, w := range m.watches {
 		dot := redDot
 		if w.running {
@@ -205,29 +271,55 @@ func (m model) View() string {
 			cursor = cursorStyle.Render("> ")
 		}
 
-		name := w.name
+		var name string
 		if m.mode == modeRenaming && i == m.cursor {
-			name = m.input.View()
+			name = lipgloss.NewStyle().Width(nameW).Render(m.input.View())
 		} else {
-			name = nameStyle.Render(name)
+			name = nameStyle.Width(nameW).Render(w.name)
 		}
 
-		line := fmt.Sprintf("%s%s %s  %s", cursor, dot, name, timeStyle.Render(formatDuration(w.current())))
-		s += line + "\n"
+		// Joining as blocks keeps the dot and time on the first line of a
+		// wrapped name.
+		s += lipgloss.JoinHorizontal(lipgloss.Top,
+			cursor+dot+" ", name, "  "+timeStyle.Render(formatDuration(w.current()))) + "\n"
 	}
 
 	if m.mode == modeAdding {
 		s += "\n" + dimStyle.Render("new stopwatch name: ") + m.input.View()
 	}
 
-	s += helpStyle.Render("\nspace start/pause  r reset  n new  e rename  d delete  ↑/↓ select  q quit")
+	if m.saveErr != nil {
+		s += "\n" + errStyle.Render("could not save: "+m.saveErr.Error())
+	}
+
+	s += helpStyle.Render("\nspace start/pause  R reset  n new  e rename  d delete  ↑/↓ select  q quit")
 
 	return s
 }
 
 func main() {
-	p := tea.NewProgram(initialModel(), tea.WithAltScreen())
-	if _, err := p.Run(); err != nil {
+	defaultPath, err := defaultStatePath()
+	if err != nil {
+		fmt.Println("error:", err)
+		os.Exit(1)
+	}
+	statePath := flag.String("state", defaultPath, "file to save stopwatches in")
+	flag.Parse()
+
+	m, err := initialModel(*statePath)
+	if err != nil {
+		// Don't start (and later overwrite) over a state file we couldn't read.
+		fmt.Printf("error: loading %s: %v\n", *statePath, err)
+		os.Exit(1)
+	}
+
+	p := tea.NewProgram(m, tea.WithAltScreen())
+	final, err := p.Run()
+	// Record the exact stop time, including when interrupted by a signal.
+	if fm, ok := final.(model); ok {
+		fm.save()
+	}
+	if err != nil {
 		fmt.Println("error:", err)
 		os.Exit(1)
 	}

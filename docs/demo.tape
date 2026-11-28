@@ -9,7 +9,7 @@ Set Padding 20
 Set TypingSpeed 40ms
 
 Hide
-Type "./multistop"
+Type "./multistop -state $(mktemp -u)"
 Enter
 Sleep 500ms
 Show
