@@ -4,42 +4,36 @@ Output docs/demo.gif
 Set Shell "bash"
 Set FontSize 18
 Set Width 1000
-Set Height 280
+Set Height 240
 Set Padding 20
 Set TypingSpeed 40ms
 
+# Seed a state file with two stopwatches that already have time on them.
+# They load paused, so start both before showing.
 Hide
-Type "./multistop -state $(mktemp -u)"
+Type `S=$(mktemp -u) && printf '%s' '{"watches":[{"name":"Compose the Quixote","elapsed_ns":5264263210000000,"running":false},{"name":"Foobar concept project","elapsed_ns":17892470000000,"running":false}],"cursor":0}' > $S && clear && ./multistop -state $S`
 Enter
 Sleep 500ms
+Space
+Down
+Space
+Sleep 200ms
 Show
 
-# Rename the default stopwatch and start it
-Type "e"
-Ctrl+U
-Type "Getting the chickens out of the swamp"
-Enter
+Sleep 1.5s
+
+# Pause "Foobar concept project"
 Space
 Sleep 1.5s
 
-# Add a second stopwatch and start it
+# Add a third stopwatch and start it
 Type "n"
-Type "Writing Don Quixote from scratch"
+Sleep 700ms
+Type "repo cleanup"
+Sleep 700ms
 Enter
 Space
-Sleep 1.5s
-
-# Add a third one, leave it stopped
-Type "n"
-Type "Swapping the final drive"
-Enter
-Sleep 1s
-
-# Go back up and pause "Don Quixote"
-Up
-Sleep 500ms
-Space
-Sleep 2.5s
+Sleep 3s
 
 Hide
 Type "q"
